@@ -48,14 +48,14 @@ For Claude Code, this is the only question that matters. Claude already knows ho
 ## Install
 
 ```bash
-curl -o ~/.local/bin/blast-radius https://raw.githubusercontent.com/federicodeponte/blast-radius/main/blast-radius
+curl -o ~/.local/bin/blast-radius https://raw.githubusercontent.com/buildingopen/blast-radius/main/blast-radius
 chmod +x ~/.local/bin/blast-radius
 ```
 
 Or clone and symlink:
 
 ```bash
-git clone https://github.com/federicodeponte/blast-radius.git
+git clone https://github.com/buildingopen/blast-radius.git
 ln -s "$(pwd)/blast-radius/blast-radius" ~/.local/bin/blast-radius
 ```
 

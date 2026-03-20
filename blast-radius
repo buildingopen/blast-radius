@@ -1,21 +1,46 @@
 #!/usr/bin/env bash
 # blast-radius - Find all files affected by your changes
-# https://github.com/federicodeponte/blast-radius
+# https://github.com/buildingopen/blast-radius
 #
-# Usage: blast-radius [base-branch] [--json]
+# Usage: blast-radius [base-branch] [--json] [--help]
 # Default base branch: main
 
 set -euo pipefail
+
+# Handle --help anywhere in args
+for arg in "$@"; do
+  [[ "$arg" == "--help" || "$arg" == "-h" ]] && {
+    echo "Usage: blast-radius [base-branch] [--json]"
+    echo ""
+    echo "Find all files affected by your changes."
+    echo ""
+    echo "Arguments:"
+    echo "  base-branch   Branch to diff against (default: main)"
+    echo "  --json        Output as JSON"
+    echo ""
+    echo "Examples:"
+    echo "  blast-radius              # diff against main"
+    echo "  blast-radius develop      # diff against develop"
+    echo "  blast-radius HEAD~5       # last 5 commits"
+    echo "  blast-radius --json       # JSON output"
+    exit 0
+  }
+done
+
+# Check we're in a git repo
+git rev-parse --git-dir >/dev/null 2>&1 || { echo "Not a git repository" >&2; exit 1; }
 
 BASE="${1:-main}"
 JSON=false
 [[ "${2:-}" == "--json" || "${1:-}" == "--json" ]] && JSON=true
 [[ "${1:-}" == "--json" ]] && BASE="main"
 
+# Source file extensions
+SRC='*.ts *.tsx *.js *.jsx *.py *.go *.rs *.rb *.java *.kt *.swift *.php *.cs *.c *.cpp *.h'
+
 # Find changed files (tracked, source code only)
-CHANGED=$(git diff --name-only "$BASE" -- \
-  '*.ts' '*.tsx' '*.js' '*.jsx' '*.py' '*.go' '*.rs' '*.rb' '*.java' '*.kt' '*.swift' '*.php' '*.cs' '*.c' '*.cpp' '*.h' \
-  2>/dev/null || true)
+# shellcheck disable=SC2086
+CHANGED=$(git diff --name-only "$BASE" -- $SRC 2>/dev/null || true)
 
 if [[ -z "$CHANGED" ]]; then
   $JSON && echo '{"changed":[],"affected":[],"tests":[]}' || echo "No source files changed against $BASE"
@@ -31,21 +56,17 @@ for file in $CHANGED; do
 done
 
 # Skip dependent search if too many changed files (regex gets slow, blast radius = everything)
-if [[ $CHANGED_COUNT -gt 30 ]]; then
-  DEPENDENTS=""
-  SKIP_DEPS=true
-else
-  SKIP_DEPS=false
-fi
+SKIP_DEPS=false
+[[ $CHANGED_COUNT -gt 30 ]] && SKIP_DEPS=true
 
-# Find files that import from any changed file (git grep is faster than xargs grep)
+# Find files that import from any changed file
+DEPENDENTS=""
+# shellcheck disable=SC2086
 $SKIP_DEPS || DEPENDENTS=$(git grep -l -E \
   "(import.*from.*['\"./(]($PATTERNS)['\")./]|from [a-zA-Z0-9_.]*($PATTERNS) import|require\(.*($PATTERNS)|import +\"[^\"]*($PATTERNS)|use +([a-z_]+::)*($PATTERNS)|#include *[<\"].*($PATTERNS))" \
-  -- '*.ts' '*.tsx' '*.js' '*.jsx' '*.py' '*.go' '*.rs' '*.rb' '*.java' '*.kt' '*.swift' '*.php' '*.cs' '*.c' '*.cpp' '*.h' \
-  2>/dev/null | sort -u || true)
+  -- $SRC 2>/dev/null | sort -u || true)
 
 # Remove changed files from dependents list
-$SKIP_DEPS && DEPENDENTS=""
 AFFECTED=""
 if [[ -n "$DEPENDENTS" ]]; then
   AFFECTED=$(echo "$DEPENDENTS" | while read -r dep; do
@@ -55,15 +76,16 @@ fi
 
 # Find test files for changed files
 TESTS=""
-$SKIP_DEPS && TESTS="" || \
-for file in $CHANGED; do
-  name="$(basename "${file%.*}")"
-  found=$(git ls-files --cached --others --exclude-standard | \
-    grep -E "(${name}\.(test|spec)\.|_test\.|test_${name}\.|(tests|__tests__).*${name})" \
-    2>/dev/null | sort -u || true)
-  [[ -n "$found" ]] && TESTS="$TESTS
+if ! $SKIP_DEPS; then
+  for file in $CHANGED; do
+    name="$(basename "${file%.*}")"
+    found=$(git ls-files --cached --others --exclude-standard | \
+      grep -E "(${name}\.(test|spec)\.|_test\.|test_${name}\.|(tests|__tests__).*${name})" \
+      2>/dev/null | sort -u || true)
+    [[ -n "$found" ]] && TESTS="$TESTS
 $found"
-done
+  done
+fi
 TESTS=$(echo "$TESTS" | sed '/^$/d' | sort -u)
 
 # Output
@@ -74,14 +96,14 @@ if $JSON; then
   jq -n --argjson c "$changed_json" --argjson a "$affected_json" --argjson t "$tests_json" \
     '{changed:$c, affected:$a, tests:$t, summary: "\($c|length) changed, \($a|length) affected, \($t|length) test files"}'
 else
-  echo "Changed files ($(echo "$CHANGED" | wc -l | tr -d ' ')):"
+  echo "Changed files ($CHANGED_COUNT):"
   echo "$CHANGED" | sed 's/^/  /'
   echo ""
   if [[ -n "$AFFECTED" ]]; then
     echo "Affected files ($(echo "$AFFECTED" | wc -l | tr -d ' ') dependents):"
     echo "$AFFECTED" | sed 's/^/  /'
   else
-    $SKIP_DEPS && echo "Affected files: skipped (${CHANGED_COUNT} changed files, blast radius = project)" || echo "Affected files: none found"
+    $SKIP_DEPS && echo "Affected files: skipped ($CHANGED_COUNT changed, blast radius = project)" || echo "Affected files: none found"
   fi
   echo ""
   if [[ -n "$TESTS" ]]; then
