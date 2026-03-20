@@ -1,6 +1,6 @@
 # blast-radius
 
-Find all files affected by your changes. 50 lines of bash instead of a 200MB graph database.
+Find all files affected by your changes. ~75 lines of bash instead of a 200MB graph database.
 
 ```
 $ blast-radius main
@@ -41,7 +41,7 @@ Tools like [code-review-graph](https://github.com/tirth8205/code-review-graph) b
 - The plugin is currently broken on install (invalid hook events)
 - The dependency is 200MB+ (tree-sitter-language-pack)
 
-This script gives you 90% of the value: **"what files are affected by my changes?"**
+This script gives you 90% of the value in ~75 lines of bash: **"what files are affected by my changes?"**
 
 For Claude Code, this is the only question that matters. Claude already knows how to read code. It just needs to know *which* files to read.
 

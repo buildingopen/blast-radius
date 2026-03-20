@@ -23,20 +23,29 @@ if [[ -z "$CHANGED" ]]; then
 fi
 
 # Build search pattern from changed filenames (without extensions)
+CHANGED_COUNT=$(echo "$CHANGED" | wc -l | tr -d ' ')
 PATTERNS=""
 for file in $CHANGED; do
   name="$(basename "${file%.*}")"
   [[ -n "$PATTERNS" ]] && PATTERNS="$PATTERNS|$name" || PATTERNS="$name"
 done
 
-# Find files that import from any changed file
-# Use git ls-files to respect .gitignore, then grep for imports
-DEPENDENTS=$(git ls-files --cached --others --exclude-standard -- \
-  '*.ts' '*.tsx' '*.js' '*.jsx' '*.py' '*.go' '*.rs' '*.rb' '*.java' '*.kt' '*.swift' '*.php' '*.cs' \
-  | xargs grep -l -E "(import.*from.*['\"./(]($PATTERNS)['\")./]|from ($PATTERNS) import|require\(.*($PATTERNS))" \
+# Skip dependent search if too many changed files (regex gets slow, blast radius = everything)
+if [[ $CHANGED_COUNT -gt 30 ]]; then
+  DEPENDENTS=""
+  SKIP_DEPS=true
+else
+  SKIP_DEPS=false
+fi
+
+# Find files that import from any changed file (git grep is faster than xargs grep)
+$SKIP_DEPS || DEPENDENTS=$(git grep -l -E \
+  "(import.*from.*['\"./(]($PATTERNS)['\")./]|from [a-zA-Z0-9_.]*($PATTERNS) import|require\(.*($PATTERNS)|import +\"[^\"]*($PATTERNS)|use +([a-z_]+::)*($PATTERNS)|#include *[<\"].*($PATTERNS))" \
+  -- '*.ts' '*.tsx' '*.js' '*.jsx' '*.py' '*.go' '*.rs' '*.rb' '*.java' '*.kt' '*.swift' '*.php' '*.cs' '*.c' '*.cpp' '*.h' \
   2>/dev/null | sort -u || true)
 
 # Remove changed files from dependents list
+$SKIP_DEPS && DEPENDENTS=""
 AFFECTED=""
 if [[ -n "$DEPENDENTS" ]]; then
   AFFECTED=$(echo "$DEPENDENTS" | while read -r dep; do
@@ -46,6 +55,7 @@ fi
 
 # Find test files for changed files
 TESTS=""
+$SKIP_DEPS && TESTS="" || \
 for file in $CHANGED; do
   name="$(basename "${file%.*}")"
   found=$(git ls-files --cached --others --exclude-standard | \
@@ -71,7 +81,7 @@ else
     echo "Affected files ($(echo "$AFFECTED" | wc -l | tr -d ' ') dependents):"
     echo "$AFFECTED" | sed 's/^/  /'
   else
-    echo "Affected files: none found"
+    $SKIP_DEPS && echo "Affected files: skipped (${CHANGED_COUNT} changed files, blast radius = project)" || echo "Affected files: none found"
   fi
   echo ""
   if [[ -n "$TESTS" ]]; then
