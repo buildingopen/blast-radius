@@ -1,6 +1,6 @@
 # blast-radius
 
-Find all files affected by your changes. ~75 lines of bash instead of a 200MB graph database.
+Find all files affected by your changes. One bash script, zero dependencies.
 
 ```
 $ blast-radius main
@@ -24,44 +24,42 @@ Test files (2):
   src/auth/session.test.ts
 ```
 
-## What it does
-
-1. `git diff --name-only` to find changed source files
-2. `grep` to find files that import from changed files
-3. `find` to locate matching test files
-
-That's it. No graph database, no Tree-sitter, no MCP server, no 200MB dependency. Just grep.
-
-## Why
-
-Tools like [code-review-graph](https://github.com/tirth8205/code-review-graph) build elaborate knowledge graphs with Tree-sitter parsing, SQLite storage, and NetworkX traversal. They claim 6.8-49x token reduction. But:
-
-- The benchmarks compare against reading entire monorepos (nobody does that)
-- Cross-file call resolution doesn't work (bare function names, no type inference)
-- The plugin is currently broken on install (invalid hook events)
-- The dependency is 200MB+ (tree-sitter-language-pack)
-
-This script gives you 90% of the value in ~75 lines of bash: **"what files are affected by my changes?"**
-
-For Claude Code, this is the only question that matters. Claude already knows how to read code. It just needs to know *which* files to read.
-
 ## Install
 
 ```bash
+# Download
+mkdir -p ~/.local/bin
 curl -o ~/.local/bin/blast-radius https://raw.githubusercontent.com/buildingopen/blast-radius/main/blast-radius
 chmod +x ~/.local/bin/blast-radius
+
+# Make sure ~/.local/bin is in your PATH
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc  # or ~/.zshrc
 ```
 
-Or clone and symlink:
+Or clone:
 
 ```bash
 git clone https://github.com/buildingopen/blast-radius.git
-ln -s "$(pwd)/blast-radius/blast-radius" ~/.local/bin/blast-radius
+cd blast-radius && ln -s "$(pwd)/blast-radius" ~/.local/bin/blast-radius
 ```
 
-## Claude Code Skill
+## Usage
 
-Copy `.claude/skills/blast-radius/` into your project's `.claude/skills/` directory. Claude will use it automatically when reviewing or editing code.
+```bash
+blast-radius              # diff against main
+blast-radius develop      # diff against develop
+blast-radius HEAD~5       # last 5 commits
+blast-radius --json       # JSON output (requires jq)
+blast-radius --help       # show help
+```
+
+## How it works
+
+1. `git diff --name-only` finds changed source files vs the base branch
+2. `git grep` finds files that import/require/use any changed file
+3. `git ls-files | grep` locates matching test files
+
+No graph database, no AST parser, no MCP server. Just git + grep.
 
 ## JSON output
 
@@ -78,9 +76,37 @@ blast-radius --json
 }
 ```
 
-## Languages
+## Claude Code skill
 
-Works with any language that uses import/require/from statements: TypeScript, JavaScript, Python, Go, Rust, Ruby, Java, Kotlin, Swift, PHP, C#, C/C++.
+Copy `.claude/skills/blast-radius/` into your project. Claude will run `blast-radius` automatically before code reviews and edits.
+
+## Import patterns detected
+
+| Language | Pattern |
+|----------|---------|
+| TypeScript/JavaScript | `import ... from '...'`, `require('...')` |
+| Python | `from module import ...` |
+| Go | `import "path/to/pkg"` |
+| Rust | `use crate::module` |
+| C/C++ | `#include <file>`, `#include "file"` |
+| Ruby, Java, Kotlin, Swift, PHP, C# | `import`/`require` variants |
+
+## Test file patterns detected
+
+- `*.test.*`, `*.spec.*` (Jest, Vitest, Mocha)
+- `test_*.*`, `*_test.*` (pytest, Go)
+- `__tests__/*`, `tests/*` directories
+
+## Limitations
+
+- **Filename-based matching**: changing `auth.ts` finds files importing "auth", which may include false positives if "auth" appears in unrelated import paths. This is a tradeoff for simplicity.
+- **Direct dependents only**: finds first-degree importers, not transitive dependencies.
+- **Large diffs (>30 files)**: skips dependent analysis (blast radius is effectively the whole project).
+
+## Requirements
+
+- `git` (the only hard dependency)
+- `jq` (only for `--json` output)
 
 ## License
 

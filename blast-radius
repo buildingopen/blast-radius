@@ -7,38 +7,52 @@
 
 set -euo pipefail
 
-# Handle --help anywhere in args
+VERSION="1.0.0"
+
 for arg in "$@"; do
-  [[ "$arg" == "--help" || "$arg" == "-h" ]] && {
-    echo "Usage: blast-radius [base-branch] [--json]"
-    echo ""
-    echo "Find all files affected by your changes."
-    echo ""
-    echo "Arguments:"
-    echo "  base-branch   Branch to diff against (default: main)"
-    echo "  --json        Output as JSON"
-    echo ""
-    echo "Examples:"
-    echo "  blast-radius              # diff against main"
-    echo "  blast-radius develop      # diff against develop"
-    echo "  blast-radius HEAD~5       # last 5 commits"
-    echo "  blast-radius --json       # JSON output"
-    exit 0
-  }
+  case "$arg" in
+    --help|-h)
+      echo "blast-radius $VERSION"
+      echo ""
+      echo "Usage: blast-radius [base-branch] [--json]"
+      echo ""
+      echo "Find all files affected by your changes."
+      echo ""
+      echo "Options:"
+      echo "  base-branch   Branch to diff against (default: main)"
+      echo "  --json        Output as JSON (requires jq)"
+      echo "  --version     Show version"
+      echo "  --help, -h    Show this help"
+      echo ""
+      echo "Examples:"
+      echo "  blast-radius              # diff against main"
+      echo "  blast-radius develop      # diff against develop"
+      echo "  blast-radius HEAD~5       # last 5 commits"
+      echo "  blast-radius --json       # JSON output"
+      exit 0
+      ;;
+    --version) echo "blast-radius $VERSION"; exit 0 ;;
+  esac
 done
 
-# Check we're in a git repo
-git rev-parse --git-dir >/dev/null 2>&1 || { echo "Not a git repository" >&2; exit 1; }
+# Verify environment
+git rev-parse --git-dir >/dev/null 2>&1 || { echo "Error: not a git repository" >&2; exit 1; }
 
 BASE="${1:-main}"
 JSON=false
 [[ "${2:-}" == "--json" || "${1:-}" == "--json" ]] && JSON=true
 [[ "${1:-}" == "--json" ]] && BASE="main"
 
+# Verify base ref exists
+git rev-parse --verify "$BASE" >/dev/null 2>&1 || { echo "Error: ref '$BASE' not found" >&2; exit 1; }
+
+if $JSON && ! command -v jq >/dev/null 2>&1; then
+  echo "Error: --json requires jq" >&2; exit 1
+fi
+
 # Source file extensions
 SRC='*.ts *.tsx *.js *.jsx *.py *.go *.rs *.rb *.java *.kt *.swift *.php *.cs *.c *.cpp *.h'
 
-# Find changed files (tracked, source code only)
 # shellcheck disable=SC2086
 CHANGED=$(git diff --name-only "$BASE" -- $SRC 2>/dev/null || true)
 
@@ -47,7 +61,6 @@ if [[ -z "$CHANGED" ]]; then
   exit 0
 fi
 
-# Build search pattern from changed filenames (without extensions)
 CHANGED_COUNT=$(echo "$CHANGED" | wc -l | tr -d ' ')
 PATTERNS=""
 for file in $CHANGED; do
@@ -55,7 +68,7 @@ for file in $CHANGED; do
   [[ -n "$PATTERNS" ]] && PATTERNS="$PATTERNS|$name" || PATTERNS="$name"
 done
 
-# Skip dependent search if too many changed files (regex gets slow, blast radius = everything)
+# Skip dependent search for large diffs (regex with 30+ alternations is slow)
 SKIP_DEPS=false
 [[ $CHANGED_COUNT -gt 30 ]] && SKIP_DEPS=true
 
@@ -66,7 +79,7 @@ $SKIP_DEPS || DEPENDENTS=$(git grep -l -E \
   "(import.*from.*['\"./(]($PATTERNS)['\")./]|from [a-zA-Z0-9_.]*($PATTERNS) import|require\(.*($PATTERNS)|import +\"[^\"]*($PATTERNS)|use +([a-z_]+::)*($PATTERNS)|#include *[<\"].*($PATTERNS))" \
   -- $SRC 2>/dev/null | sort -u || true)
 
-# Remove changed files from dependents list
+# Exclude changed files from dependents
 AFFECTED=""
 if [[ -n "$DEPENDENTS" ]]; then
   AFFECTED=$(echo "$DEPENDENTS" | while read -r dep; do
@@ -88,7 +101,6 @@ $found"
 fi
 TESTS=$(echo "$TESTS" | sed '/^$/d' | sort -u)
 
-# Output
 if $JSON; then
   changed_json=$(echo "$CHANGED" | jq -R . | jq -s .)
   affected_json=$(echo "${AFFECTED:-}" | sed '/^$/d' | jq -R . | jq -s . 2>/dev/null || echo '[]')
