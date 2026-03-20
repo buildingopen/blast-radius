@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# blast-radius - Find all files affected by your changes
+# https://github.com/federicodeponte/blast-radius
+#
+# Usage: blast-radius [base-branch] [--json]
+# Default base branch: main
+
+set -euo pipefail
+
+BASE="${1:-main}"
+JSON=false
+[[ "${2:-}" == "--json" || "${1:-}" == "--json" ]] && JSON=true
+[[ "${1:-}" == "--json" ]] && BASE="main"
+
+# Find changed files (tracked, source code only)
+CHANGED=$(git diff --name-only "$BASE" -- \
+  '*.ts' '*.tsx' '*.js' '*.jsx' '*.py' '*.go' '*.rs' '*.rb' '*.java' '*.kt' '*.swift' '*.php' '*.cs' '*.c' '*.cpp' '*.h' \
+  2>/dev/null || true)
+
+if [[ -z "$CHANGED" ]]; then
+  $JSON && echo '{"changed":[],"affected":[],"tests":[]}' || echo "No source files changed against $BASE"
+  exit 0
+fi
+
+# Build search pattern from changed filenames (without extensions)
+PATTERNS=""
+for file in $CHANGED; do
+  name="$(basename "${file%.*}")"
+  [[ -n "$PATTERNS" ]] && PATTERNS="$PATTERNS|$name" || PATTERNS="$name"
+done
+
+# Find files that import from any changed file
+# Use git ls-files to respect .gitignore, then grep for imports
+DEPENDENTS=$(git ls-files --cached --others --exclude-standard -- \
+  '*.ts' '*.tsx' '*.js' '*.jsx' '*.py' '*.go' '*.rs' '*.rb' '*.java' '*.kt' '*.swift' '*.php' '*.cs' \
+  | xargs grep -l -E "(import.*from.*['\"./(]($PATTERNS)['\")./]|from ($PATTERNS) import|require\(.*($PATTERNS))" \
+  2>/dev/null | sort -u || true)
+
+# Remove changed files from dependents list
+AFFECTED=""
+if [[ -n "$DEPENDENTS" ]]; then
+  AFFECTED=$(echo "$DEPENDENTS" | while read -r dep; do
+    echo "$CHANGED" | grep -qx "$dep" || echo "$dep"
+  done)
+fi
+
+# Find test files for changed files
+TESTS=""
+for file in $CHANGED; do
+  name="$(basename "${file%.*}")"
+  found=$(git ls-files --cached --others --exclude-standard | \
+    grep -E "(${name}\.(test|spec)\.|_test\.|test_${name}\.|(tests|__tests__).*${name})" \
+    2>/dev/null | sort -u || true)
+  [[ -n "$found" ]] && TESTS="$TESTS
+$found"
+done
+TESTS=$(echo "$TESTS" | sed '/^$/d' | sort -u)
+
+# Output
+if $JSON; then
+  changed_json=$(echo "$CHANGED" | jq -R . | jq -s .)
+  affected_json=$(echo "${AFFECTED:-}" | sed '/^$/d' | jq -R . | jq -s . 2>/dev/null || echo '[]')
+  tests_json=$(echo "${TESTS:-}" | sed '/^$/d' | jq -R . | jq -s . 2>/dev/null || echo '[]')
+  jq -n --argjson c "$changed_json" --argjson a "$affected_json" --argjson t "$tests_json" \
+    '{changed:$c, affected:$a, tests:$t, summary: "\($c|length) changed, \($a|length) affected, \($t|length) test files"}'
+else
+  echo "Changed files ($(echo "$CHANGED" | wc -l | tr -d ' ')):"
+  echo "$CHANGED" | sed 's/^/  /'
+  echo ""
+  if [[ -n "$AFFECTED" ]]; then
+    echo "Affected files ($(echo "$AFFECTED" | wc -l | tr -d ' ') dependents):"
+    echo "$AFFECTED" | sed 's/^/  /'
+  else
+    echo "Affected files: none found"
+  fi
+  echo ""
+  if [[ -n "$TESTS" ]]; then
+    echo "Test files ($(echo "$TESTS" | wc -l | tr -d ' ')):"
+    echo "$TESTS" | sed 's/^/  /'
+  else
+    echo "Test files: none found"
+  fi
+fi
