@@ -3,7 +3,7 @@
 Find all files affected by your changes. One bash script, zero dependencies.
 
 ```
-$ blast-radius main
+$ blast-radius
 
 Changed files (3):
   src/auth/login.ts
@@ -27,21 +27,10 @@ Test files (2):
 ## Install
 
 ```bash
-# Download
-mkdir -p ~/.local/bin
-curl -o ~/.local/bin/blast-radius https://raw.githubusercontent.com/buildingopen/blast-radius/main/blast-radius
-chmod +x ~/.local/bin/blast-radius
-
-# Make sure ~/.local/bin is in your PATH
-echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc  # or ~/.zshrc
+curl -fsSL https://raw.githubusercontent.com/buildingopen/blast-radius/main/install.sh | bash
 ```
 
-Or clone:
-
-```bash
-git clone https://github.com/buildingopen/blast-radius.git
-cd blast-radius && ln -s "$(pwd)/blast-radius" ~/.local/bin/blast-radius
-```
+That's it. Works on Mac and Linux. Installs to `/usr/local/bin` or `~/.local/bin`.
 
 ## Usage
 
@@ -50,16 +39,23 @@ blast-radius              # diff against main
 blast-radius develop      # diff against develop
 blast-radius HEAD~5       # last 5 commits
 blast-radius --json       # JSON output (requires jq)
-blast-radius --help       # show help
 ```
 
-## How it works
+## Why
 
-1. `git diff --name-only` finds changed source files vs the base branch
-2. `git grep` finds files that import/require/use any changed file
-3. `git ls-files | grep` locates matching test files
+When you change files, you need to know what else is affected before you break something. AI coding tools like Claude Code figure this out by running 10-20 grep calls incrementally. blast-radius gives you the full picture in one command.
 
-No graph database, no AST parser, no MCP server. Just git + grep.
+**What it does:**
+
+1. `git diff` finds your changed source files
+2. `git grep` finds every file that imports from a changed file
+3. `git ls-files` locates matching test files
+
+No graph database, no AST parser, no 200MB dependency. Just git.
+
+## Claude Code skill
+
+Copy `.claude/skills/blast-radius/` into your project's `.claude/skills/` directory. Claude will run blast-radius automatically before code reviews and edits, giving it the full blast radius upfront instead of discovering it file by file.
 
 ## JSON output
 
@@ -76,37 +72,29 @@ blast-radius --json
 }
 ```
 
-## Claude Code skill
+## Supported languages
 
-Copy `.claude/skills/blast-radius/` into your project. Claude will run `blast-radius` automatically before code reviews and edits.
-
-## Import patterns detected
-
-| Language | Pattern |
-|----------|---------|
-| TypeScript/JavaScript | `import ... from '...'`, `require('...')` |
-| Python | `from module import ...` |
-| Go | `import "path/to/pkg"` |
+| Language | Import pattern detected |
+|----------|----------------------|
+| TypeScript / JavaScript | `import from`, `require()` |
+| Python | `from module import` |
+| Go | `import "path"` |
 | Rust | `use crate::module` |
-| C/C++ | `#include <file>`, `#include "file"` |
-| Ruby, Java, Kotlin, Swift, PHP, C# | `import`/`require` variants |
+| C / C++ | `#include` |
+| Ruby, Java, Kotlin, Swift, PHP, C# | `import` / `require` variants |
 
-## Test file patterns detected
-
-- `*.test.*`, `*.spec.*` (Jest, Vitest, Mocha)
-- `test_*.*`, `*_test.*` (pytest, Go)
-- `__tests__/*`, `tests/*` directories
+**Test file patterns:** `*.test.*`, `*.spec.*`, `test_*`, `*_test.*`, `__tests__/`, `tests/`
 
 ## Limitations
 
-- **Filename-based matching**: changing `auth.ts` finds files importing "auth", which may include false positives if "auth" appears in unrelated import paths. This is a tradeoff for simplicity.
-- **Direct dependents only**: finds first-degree importers, not transitive dependencies.
-- **Large diffs (>30 files)**: skips dependent analysis (blast radius is effectively the whole project).
+- **Filename-based matching:** a file named `utils.ts` will match any import containing "utils". Favors recall over precision.
+- **Direct dependents only:** finds first-degree importers, not transitive dependencies.
+- **Large diffs (>30 files):** skips dependent search since the blast radius is effectively the whole project.
 
 ## Requirements
 
-- `git` (the only hard dependency)
-- `jq` (only for `--json` output)
+- `git`
+- `jq` (only for `--json`)
 
 ## License
 
