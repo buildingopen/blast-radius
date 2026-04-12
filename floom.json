@@ -1,61 +1,64 @@
 {
-  "name": "Blast Radius",
-  "description": "Find all files affected by your changes. One bash script, zero dependencies.",
-  "manifest_version": "2.0",
-  "runtime": "python",
-  "python_dependencies": [],
-  "secrets_needed": [],
-  "actions": {
-    "analyze": {
-      "label": "Analyze Repo",
-      "description": "Clone a public git repo and report which files are affected by a branch diff.",
-      "inputs": [
-        {
-          "name": "repo_url",
-          "label": "Repo URL",
-          "type": "url",
-          "required": true,
-          "description": "Public HTTPS git URL (e.g. https://github.com/owner/repo)."
-        },
-        {
-          "name": "base_branch",
-          "label": "Base Branch",
-          "type": "text",
-          "required": false,
-          "default": "main",
-          "description": "Branch to diff against."
-        },
-        {
-          "name": "head_ref",
-          "label": "Head Ref",
-          "type": "text",
-          "required": false,
-          "default": "HEAD",
-          "description": "Ref to check out before diffing. Leave as HEAD to use the default branch."
+    "name": "Blast Radius",
+    "description": "Find all files affected by your changes. One bash script, zero dependencies.",
+    "manifest_version": "2.0",
+    "runtime": "python",
+    "python_dependencies": [],
+    "secrets_needed": [],
+    "actions": {
+        "analyze": {
+            "label": "Analyze Repo",
+            "description": "Clone a public git repo and report which files are affected by a branch diff.",
+            "inputs": [
+                {
+                    "name": "repo_url",
+                    "label": "Repo URL",
+                    "type": "url",
+                    "required": true,
+                    "description": "Public HTTPS git URL (e.g. https://github.com/owner/repo)."
+                },
+                {
+                    "name": "base_branch",
+                    "label": "Base Branch",
+                    "type": "text",
+                    "required": false,
+                    "default": "main",
+                    "description": "Branch to diff against."
+                },
+                {
+                    "name": "head_ref",
+                    "label": "Head Ref",
+                    "type": "text",
+                    "required": false,
+                    "default": "HEAD",
+                    "description": "Ref to check out before diffing. Leave as HEAD to use the default branch."
+                }
+            ],
+            "outputs": [
+                {
+                    "name": "summary",
+                    "label": "Summary",
+                    "type": "text"
+                },
+                {
+                    "name": "changed",
+                    "label": "Changed Files",
+                    "type": "json"
+                },
+                {
+                    "name": "affected",
+                    "label": "Affected Files",
+                    "type": "json"
+                },
+                {
+                    "name": "tests",
+                    "label": "Test Files",
+                    "type": "json"
+                }
+            ]
         }
-      ],
-      "outputs": [
-        {
-          "name": "summary",
-          "label": "Summary",
-          "type": "text"
-        },
-        {
-          "name": "changed",
-          "label": "Changed Files",
-          "type": "json"
-        },
-        {
-          "name": "affected",
-          "label": "Affected Files",
-          "type": "json"
-        },
-        {
-          "name": "tests",
-          "label": "Test Files",
-          "type": "json"
-        }
-      ]
-    }
-  }
+    },
+    "apt_packages": [
+        "jq"
+    ]
 }
